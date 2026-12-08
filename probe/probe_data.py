@@ -52,10 +52,11 @@ def download(url: str, destination: Path) -> Path:
     return destination
 
 
-def read_photo(stream, identifier: str) -> Photo:
+def read_photo(stream, identifier: str, max_side: int = 960) -> Photo:
     with Image.open(stream) as image:
         upright = ImageOps.exif_transpose(image).convert("RGB")
-        upright.thumbnail((960, 960), Image.Resampling.LANCZOS)
+        if max_side:
+            upright.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     return Photo(identifier, upright)
 
 
@@ -118,7 +119,7 @@ def make_split(groups, reference_ids, other_ids):
     return references, queries
 
 
-def prepare_splits(groups, calibration_count: int, test_count: int, seed: int):
+def split_group_ids(groups, calibration_count: int, test_count: int, seed: int):
     group_ids = sorted(group for group, photos in groups.items() if len(photos) >= 2)
     sizes = (calibration_count, max(1, calibration_count // 2), test_count, max(1, test_count // 2))
     if len(group_ids) < sum(sizes):
@@ -127,8 +128,14 @@ def prepare_splits(groups, calibration_count: int, test_count: int, seed: int):
             "Use more groups or lower --calibration-groups / --test-groups."
         )
     random.Random(seed).shuffle(group_ids)
-    calibration_refs, calibration_others, test_refs, test_others = (
+    return tuple(
         group_ids[sum(sizes[:index]):sum(sizes[:index + 1])] for index in range(len(sizes))
+    )
+
+
+def prepare_splits(groups, calibration_count: int, test_count: int, seed: int):
+    calibration_refs, calibration_others, test_refs, test_others = split_group_ids(
+        groups, calibration_count, test_count, seed
     )
     calibration = make_split(groups, calibration_refs, calibration_others)
     test = make_split(groups, test_refs, test_others)

@@ -1,5 +1,42 @@
 # 视觉近重复检测探针
 
+第二轮使用真实分辨率照片，运行 `run_round2.py`。下文先给出第二轮命令，第一轮 COIL-100 的运行说明保留在后面。
+
+## 第二轮 实拍照片的阈值校准与 CPU 批处理
+
+已跑过第一轮的服务器可以复用 `.venv` 和 SSCD 权重。首次公开数据实验下载作者发布的 **HPatches 整图 ZIP**，约 1.28 GB。程序直接读取 ZIP 中的视角变化序列，每组用原始的 `1.ppm` 作参考，`2.ppm`、`6.ppm` 作同场景重拍负例。样本主要是具有局部平面结构的场景。 [HPatches 作者的数据说明](https://github.com/hpatches/hpatches-dataset#full-image-sequences)
+
+```bash
+cd /mnt/fast18/sunbo/big-data-visual-copy-probe
+git pull --ff-only origin main
+cd probe
+mkdir -p data
+archive=data/hpatches-sequences-release.zip
+if ! .venv/bin/python -c 'import sys, zipfile; sys.exit(not zipfile.is_zipfile(sys.argv[1]))' "$archive"; then
+    curl -fL --retry 3 -C - -o "$archive" \
+      'https://huggingface.co/datasets/vbalnt/hpatches/resolve/594f211e80b75081ad84a396c93960c8653235f8/hpatches-sequences-release.zip?download=true'
+fi
+.venv/bin/python -u run_round2.py --hpatches-zip "$archive" --out results/round2-01
+```
+
+有具身、商品或其他目标场景的真实照片时，用同一套代码单独运行一份，便于验证结论是否适用于目标数据。把原照片放到 `data/round2-photos/物体编号/`，每组是同一物体或场景，第一张按文件名排序的照片作为参考，第二、第三张应为重新按快门拍出的照片。副本由程序对参考图做 JPEG 压缩、半分辨率缩放和裁剪得到。默认要 54 组。先用小批数据走通时，可以用下面的 15 组配置。
+
+```bash
+.venv/bin/python -u run_round2.py --photos data/round2-photos \
+  --calibration-groups 4 --test-groups 6 --top-k 3 --out results/round2-own-01
+```
+
+### 实验口径
+
+- **分组与分辨率。** 校准和测试按物体或拍摄序列分开。默认分别用 12 和 24 个参考组，另留 6 和 12 个组作图库外负例。原照片按 EXIF 方向解码，SIFT 默认处理原始像素，SSCD 按模型要求缩放到 320×320。RANSAC 的重投影阈值按参考图长边比例缩放，即每 1,000 像素 3 像素。需要测较低分辨率的耗时代价时，另开一次运行并设置 `--sift-max-side 1600`。
+- **B 的阈值。** 在校准组遍历观测到的内点数和覆盖率组合，优先在负例误收率不超过 10% 的前提下达到至少 50% 的召回，并最大化召回。若两项目标无法同时达到，会报告未达标项，并以满足召回目标的最低误收点继续测；若召回目标本身无法达到，则测最佳可得召回点。A 是同一图库下的 SSCD 单阈值参照，按 B 的校准召回或预设召回中的较高值选择阈值。
+- **C 的阈值。** 取 B 所有已接受校准候选中最低的余弦相似度作为过滤线，只跳过低分候选，留下来的仍由同一 B 规则判定。校准预测逐条核对，之后冻结阈值；测试组仍可能因过滤而漏检。
+- **B/C 实测。** 两种方法共用图库特征。短预热后，默认交替执行五轮。每轮重新读图、提取查询 SSCD 特征、检索和局部复核。分别记录整批耗时、读图及副本前处理、从已解码图到判定的耗时、检索复核耗时。图库准备时间单独记录。
+
+结果为 `results/round2-01.zip`。其中 `REPORT.md` 汇总两类负例的误收、召回、候选对和时间，`timings.csv` 保留各轮实测，`calibration_frontier.csv` 保留阈值取舍，`queries.csv`、`candidates.csv`、`gallery.csv` 可复查逐样本结果和尺寸，`comparison.png` 对照质量和时间。重跑时换一个 `--out`。
+
+## 第一轮 COIL-100 探针
+
 这轮实验测两个问题。第一，局部几何匹配能否减少 SSCD 把独立拍摄的照片判成副本的情况。第二，按相似度触发复核能否接近全量复核的检出效果，同时缩短批处理耗时。
 
 ## 在 Ubuntu 服务器运行

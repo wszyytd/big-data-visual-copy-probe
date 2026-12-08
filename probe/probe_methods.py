@@ -40,21 +40,26 @@ class Encoder:
 
 
 class Verifier:
-    def __init__(self, references):
+    def __init__(self, references, *, max_side=0, scale_tolerance=False):
         # Batch throughput is measured with the gallery's SIFT descriptors already indexed.
         cv2.setNumThreads(1)
         self.sift = cv2.SIFT_create(nfeatures=600)
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
+        self.max_side = max_side
+        self.scale_tolerance = scale_tolerance
         self.references = [self.features(photo.image) for photo in references]
 
     def features(self, image):
+        if self.max_side and max(image.size) > self.max_side:
+            image = image.copy()
+            image.thumbnail((self.max_side, self.max_side), Image.Resampling.LANCZOS)
         gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
         points, descriptors = self.sift.detectAndCompute(gray, None)
-        return points, descriptors, image.width * image.height
+        return points, descriptors, image.width * image.height, max(image.size)
 
     def match(self, query_features, reference_index):
-        query_points, queries, area = query_features
-        reference_points, references, _ = self.references[reference_index]
+        query_points, queries, area, _ = query_features
+        reference_points, references, _, reference_size = self.references[reference_index]
         if queries is None or references is None or min(len(queries), len(references)) < 4:
             return 0, 0.0
         nearest = self.matcher.knnMatch(queries, references, k=2)
@@ -63,9 +68,9 @@ class Verifier:
             return 0, 0.0
         source = np.float32([query_points[match.queryIdx].pt for match in good])
         target = np.float32([reference_points[match.trainIdx].pt for match in good])
-        # A fixed pixel tolerance is applied after the data loader's size normalization.
+        tolerance = 3.0 * reference_size / 1000 if self.scale_tolerance else 3.0
         cv2.setRNGSeed(0)
-        transform, mask = cv2.findHomography(source, target, cv2.RANSAC, 3.0)
+        transform, mask = cv2.findHomography(source, target, cv2.RANSAC, tolerance)
         if transform is None or mask is None:
             return 0, 0.0
         inliers = source[mask.ravel() != 0]
