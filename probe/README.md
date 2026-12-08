@@ -1,5 +1,30 @@
 # 视觉近重复检测探针
 
+## 正式实验 近重复图像检索与索引加速
+
+正式入口是 `run_formal.py`。复用第二轮已经下载的 HPatches 原始 ZIP、SSCD 权重和结果 ZIP。脚本核对第二轮记录的图库顺序和逐条查询来源，每张参考图增加一个逐字节复制样本。第一次在已配置的 Ubuntu 环境中运行时，新增安装 CPU 版 Faiss。
+
+```bash
+cd /mnt/fast18/sunbo/big-data-visual-copy-probe
+git pull --ff-only origin main
+cd probe
+.venv/bin/python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements-formal.txt
+.venv/bin/python -u run_formal.py \
+  --hpatches-zip data/hpatches-sequences-release.zip \
+  --round2-results results/round2-01.zip \
+  --index-sizes 10000 50000 100000 \
+  --out results/formal-01
+cat results/formal-01/REPORT.md
+```
+
+默认使用已有的 `cache/sscd_disc_mixup.torchscript.pt`。如果 ZIP 或模型在其他路径，用对应参数指定，重跑使用新的 `--out`。脚本在输出的父目录临时生成评测文件，结束后清理临时文件。
+
+1. **检测对照。** SHA-256 读取原始字节。pHash 用 DCT 的 63 个低频交流分量，做汉明距离全扫。SSCD 用归一化向量做精确余弦检索。文件哈希使用精确匹配，后两者在校准组上按第二轮相同的负例误收预算选阈值。六轮检测交替排序，每轮从实际打开同一份查询文件开始计时，图库准备单独记录。正例分原样复制、JPEG 压缩、缩放、裁剪，负例分同场景重拍和图库外图像。
+2. **IVF 压测。** 共享 512 维 SSCD 查询向量。图库先放测试参考图向量和 HPatches 未用场景的真实背景向量，再加入用固定种子生成、归一化的对角高斯背景向量。默认 1 万、5 万、10 万档使用 128、256、512 个倒排桶，测试 `nprobe=4/16/32`。ANN Recall@1/5 使用同一规模、同一向量库的 FlatIP 精确近邻作真值。建库报告训练和写入时间，查询报告批量 QPS 及单查询 P50/P95。该基准使用混合图库，真实图片的副本召回率在检测实验中报告。
+3. **几何复核消融。** 原样引用第二轮 A/B/C 的留出结果，并使用原来 144 个查询的分母。正式检测表使用新加原样复制样本后的查询。
+
+结果是 `results/formal-01.zip`。其中包含 `REPORT.md`、逐样本与分场景检测表、各轮计时、索引吞吐及 Recall 曲线、真实图库成员清单，以及单列的 `round2_ablation.csv`。
+
 第二轮使用真实分辨率照片，运行 `run_round2.py`。下文先给出第二轮命令，第一轮 COIL-100 的运行说明保留在后面。
 
 ## 第二轮 实拍照片的阈值校准与 CPU 批处理
