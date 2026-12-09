@@ -104,14 +104,14 @@ def compare(paths, encoder, gallery, verifier, order, thresholds=None):
     return indices, raw, decided, prefix, extra
 
 
-def measure(test, encoder, gallery, verifier, thresholds, repeats):
-    compare(test.queries[:5], encoder, gallery, verifier, LOCAL_METHODS, thresholds)
+def measure(test, encoder, gallery, verifier, thresholds, repeats, local_methods=LOCAL_METHODS):
+    compare(test.queries[:5], encoder, gallery, verifier, local_methods, thresholds)
     timings, previous = [], None
     for trial in range(repeats):
-        start = trial % len(LOCAL_METHODS)
-        order = LOCAL_METHODS[start:] + LOCAL_METHODS[:start]
+        start = trial % len(local_methods)
+        order = local_methods[start:] + local_methods[:start]
         indices, raw, decided, prefix, extra = compare(test.queries, encoder, gallery, verifier, order, thresholds)
-        if previous is not None and any(not np.array_equal(decided[m], previous[m]) for m in METHODS):
+        if previous is not None and any(not np.array_equal(decided[m], previous[m]) for m in decided):
             raise RuntimeError("Predictions changed across timing trials.")
         previous = decided
         for position, method in enumerate((BASELINE, *order)):
@@ -132,7 +132,7 @@ def quality_by_kind(workload, predicted):
 
 
 def query_rows(split, workload, manifest, indices, raw, decided):
-    for method in METHODS:
+    for method in (name for name in METHODS if name in raw):
         for meta, spec, index, score, selected in zip(manifest, workload.specs, indices, raw[method], decided[method]):
             yield {"split": split, "method": method, **meta,
                    "true_reference": workload.sources[spec.target] if spec.target is not None else "",

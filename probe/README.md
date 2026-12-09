@@ -66,6 +66,26 @@ cat results/replay-01/REPORT.md
 
 `results/replay-01.zip` 包含四种方法的 `REPORT.md`、`summary.json`、逐图预测和配对裁剪框 `queries.csv`，以及原始 `timings.csv`。重跑时换一个 `--out`。
 
+## 复验 平均像素误差与 SSCD 的等召回校准
+
+`run_pixel_confirmation.py` 在原 HPatches 校准组为两种规则分别找阈值。默认目标是 90% 副本召回，取最接近目标、且两种规则都能达到的正确匹配数。每种规则在匹配数相同时取误收最少的阈值。冻结后，两种规则在每个测试集使用同一批 SSCD 第一名候选，阈值保持固定。
+
+```bash
+cd /mnt/fast18/sunbo/big-data-visual-copy-probe
+git pull --ff-only origin main
+cd probe
+.venv/bin/python -u run_pixel_confirmation.py \
+  --hpatches-zip data/hpatches-sequences-release.zip \
+  --round2-results results/round2-01.zip \
+  --out results/pixel-confirm-01
+cat results/pixel-confirm-01/REPORT.md
+```
+
+- **HPatches 视角测试。** 从第二轮档案排除已经做过检测的校准、测试和图库外负例场景。默认剩下 5 个视角场景，这些图以前也进入过独立的向量索引压测背景库。制作流程沿用上一轮。
+- **Middlebury 外部测试。** 首次会下载约 10 MB 的 Middlebury 2006 ThirdSize 两视角 ZIP，覆盖 21 个新场景。以左视角为原图，右视角为独立拍摄负例。左图按官方视差中位数平移生成数字副本，双方取相同裁剪框并统一 JPEG 设置。真实右视角含视差，数字副本只重现整体位移。另保留每个场景的普通裁剪副本，两个测试集分别报结果。 [官方数据与引用说明](https://vision.middlebury.edu/stereo/data/scenes2006/)
+
+若服务器访问数据站慢，可手动下载 [ALL-2views.zip](https://vision.middlebury.edu/stereo/data/scenes2006/ThirdSize/zip-2views/ALL-2views.zip) 并存为 `probe/data/middlebury-2006-2views.zip`，也可用 `--middlebury-zip` 指向其他位置。结果为 `results/pixel-confirm-01.zip`，包含冻结阈值、分场景结果、原始计时和逐图预测。重跑时换一个 `--out`。
+
 第二轮使用真实分辨率照片，运行 `run_round2.py`。下文先给出第二轮命令，第一轮 COIL-100 的运行说明保留在后面。
 
 ## 第二轮 实拍照片的阈值校准与 CPU 批处理

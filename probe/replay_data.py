@@ -47,7 +47,14 @@ def save_photo(image, path, max_side, jpeg_quality=None):
         image.save(path, "JPEG", quality=jpeg_quality, subsampling=0)
 
 
-def build_workload(archive, plan, folder, max_side, jpeg_quality):
+def hpatches_transform(archive, source, retake):
+    view = PurePosixPath(retake).stem
+    member = str(PurePosixPath(source).with_name(f"H_1_{view}"))
+    with archive.open(member) as stream:
+        return np.loadtxt(stream), member
+
+
+def build_workload(archive, plan, folder, max_side, jpeg_quality, get_transform=hpatches_transform):
     sources, old_specs = plan
     folder.mkdir()
     references, queries, specs, manifest = [], [], [], []
@@ -75,9 +82,7 @@ def build_workload(archive, plan, folder, max_side, jpeg_quality):
         add(load_query(archive.open, crop).photo.image, crop)
         for retake_spec in groups[group]:
             view = PurePosixPath(retake_spec.source).stem
-            homography = str(PurePosixPath(source).with_name(f"H_1_{view}"))
-            with archive.open(homography) as stream:
-                transform = np.loadtxt(stream)
+            transform, homography = get_transform(archive, source, retake_spec.source)
             if transform.shape != (3, 3) or not np.isfinite(transform).all():
                 raise ValueError(f"Invalid HPatches transform: {homography}")
             retake = native_photo(archive.open, retake_spec.source).image
