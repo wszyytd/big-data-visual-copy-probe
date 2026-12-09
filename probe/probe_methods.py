@@ -57,17 +57,23 @@ class Verifier:
         points, descriptors = self.sift.detectAndCompute(gray, None)
         return points, descriptors, image.width * image.height, max(image.size)
 
-    def match(self, query_features, reference_index):
-        query_points, queries, area, _ = query_features
-        reference_points, references, _, reference_size = self.references[reference_index]
+    def correspondences(self, query_features, reference_index):
+        query_points, queries, _, _ = query_features
+        reference_points, references, _, _ = self.references[reference_index]
         if queries is None or references is None or min(len(queries), len(references)) < 4:
-            return 0, 0.0
+            return np.empty((0, 2), dtype=np.float32), np.empty((0, 2), dtype=np.float32)
         nearest = self.matcher.knnMatch(queries, references, k=2)
         good = [pair[0] for pair in nearest if len(pair) == 2 and pair[0].distance < 0.75 * pair[1].distance]
-        if len(good) < 4:
+        source = np.float32([query_points[match.queryIdx].pt for match in good]).reshape(-1, 2)
+        target = np.float32([reference_points[match.trainIdx].pt for match in good]).reshape(-1, 2)
+        return source, target
+
+    def match(self, query_features, reference_index):
+        _, _, area, _ = query_features
+        _, _, _, reference_size = self.references[reference_index]
+        source, target = self.correspondences(query_features, reference_index)
+        if len(source) < 4:
             return 0, 0.0
-        source = np.float32([query_points[match.queryIdx].pt for match in good])
-        target = np.float32([reference_points[match.trainIdx].pt for match in good])
         tolerance = 3.0 * reference_size / 1000 if self.scale_tolerance else 3.0
         cv2.setRNGSeed(0)
         transform, mask = cv2.findHomography(source, target, cv2.RANSAC, tolerance)

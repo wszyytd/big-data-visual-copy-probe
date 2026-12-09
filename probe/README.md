@@ -45,6 +45,27 @@ cat results/cascade-01/REPORT.md
 
 结果为 `results/cascade-01.zip`。`REPORT.md` 汇总召回、误收、相对本次 SSCD 的逐条预测差异、实际 SSCD 编码张数及耗时。`timings.csv` 保留各轮时间和各阶段处理量，`queries.csv` 可核对每条查询在哪个阶段退出，`summary.json` 保留分场景指标。重跑时换一个 `--out`。
 
+## 补充实验 数字透视副本与独立重拍
+
+`run_replay.py` 沿用第二轮的场景划分。每个参考场景取第 2 和第 6 张重拍图。用 HPatches 标注的透视变换把第 1 张原图投到重拍视角，生成数字副本。每对副本和重拍使用相同的有效重叠裁剪框、输出尺寸和 JPEG 设置。每个场景另有一张普通裁剪副本。标注的透视变换只用于制作输入，复核通过图像匹配估计变换。
+
+```bash
+cd /mnt/fast18/sunbo/big-data-visual-copy-probe
+git pull --ff-only origin main
+cd probe
+.venv/bin/python -u run_replay.py \
+  --hpatches-zip data/hpatches-sequences-release.zip \
+  --round2-results results/round2-01.zip \
+  --out results/replay-01
+cat results/replay-01/REPORT.md
+```
+
+四条规则使用同一组 SSCD 第一名候选。SSCD 使用余弦分数，几何复核使用 SIFT＋RANSAC 内点数乘以查询图内点覆盖率，平均像素误差用整个对齐重叠区拟合亮度后计算平均绝对误差。分块方案采用 4×4 棋盘格，在一半格子估计几何和亮度，在另一半有纹理的格子核对像素，交换两次并取较差的误差。每折误差取合格格子中位绝对误差的第 75 百分位。复核缺少证据时拒绝自动判为副本。
+
+校准组上分别选择阈值，默认以至少 95% 的正确来源召回为目标，优先减少重拍误收。达不到目标时给出该规则可达的最高召回和对应误收。留出组阈值固定。默认三轮实测，每轮重新读图和计算 SSCD 候选，之后轮换各复核方法的顺序。整批耗时由共同的读图和 SSCD 耗时加各方法的额外复核耗时组成，图库准备另计。
+
+`results/replay-01.zip` 包含四种方法的 `REPORT.md`、`summary.json`、逐图预测和配对裁剪框 `queries.csv`，以及原始 `timings.csv`。重跑时换一个 `--out`。
+
 第二轮使用真实分辨率照片，运行 `run_round2.py`。下文先给出第二轮命令，第一轮 COIL-100 的运行说明保留在后面。
 
 ## 第二轮 实拍照片的阈值校准与 CPU 批处理
