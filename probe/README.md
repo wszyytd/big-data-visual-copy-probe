@@ -25,6 +25,26 @@ cat results/formal-01/REPORT.md
 
 结果是 `results/formal-01.zip`。其中包含 `REPORT.md`、逐样本与分场景检测表、各轮计时、索引吞吐及 Recall 曲线、真实图库成员清单，以及单列的 `round2_ablation.csv`。
 
+## 补充实验 哈希前置与 SSCD 兜底
+
+`run_cascade.py` 复用正式实验的留出图库、查询、阈值、线程数和批大小。脚本重新实测 SSCD、pHash → SSCD 和 SHA-256 → pHash → SSCD 三条流水线。每张查询在首个通过阈值的阶段结束，后续阶段只处理未命中的查询。
+
+```bash
+cd /mnt/fast18/sunbo/big-data-visual-copy-probe
+git pull --ff-only origin main
+cd probe
+.venv/bin/python -u run_cascade.py \
+  --hpatches-zip data/hpatches-sequences-release.zip \
+  --round2-results results/round2-01.zip \
+  --formal-results results/formal-01.zip \
+  --out results/cascade-01
+cat results/cascade-01/REPORT.md
+```
+
+默认复用 `cache/sscd_disc_mixup.torchscript.pt`。短预热后轮换流水线执行顺序，共测六轮。整批计时从读查询文件到返回判定，含哈希和按需推理，图库准备单独记录。每轮重新提取查询特征，系统文件缓存可能处于预热状态。
+
+结果为 `results/cascade-01.zip`。`REPORT.md` 汇总召回、误收、相对本次 SSCD 的逐条预测差异、实际 SSCD 编码张数及耗时。`timings.csv` 保留各轮时间和各阶段处理量，`queries.csv` 可核对每条查询在哪个阶段退出，`summary.json` 保留分场景指标。重跑时换一个 `--out`。
+
 第二轮使用真实分辨率照片，运行 `run_round2.py`。下文先给出第二轮命令，第一轮 COIL-100 的运行说明保留在后面。
 
 ## 第二轮 实拍照片的阈值校准与 CPU 批处理
